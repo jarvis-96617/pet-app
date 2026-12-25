@@ -25,5 +25,14 @@ label{display:block;margin-bottom:12px}input,select{width:100%;background:var(--
 .card>.row:last-child{border:0}.card>button:not([data-rec].card){margin:8px 0}
 .tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.tiles .card{margin:0;text-align:left;padding:14px}
 .bar{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px}.bar b{height:10px;border-radius:5px;background:var(--acc)}
+.center{min-height:70vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center}
+.center img{border-radius:22px;margin-bottom:16px}.center button{width:100%;max-width:280px;padding:14px}
+main{padding:calc(env(safe-area-inset-top) + 8px) 14px 90px}h1{font-size:22px}h2{margin:12px 0 0;font-size:13px}
+.card{margin-top:6px;padding:2px 12px;border-radius:14px}.row{padding:7px 0;gap:8px;line-height:1.35}
+.row button{padding:5px 10px;font-size:14px}.chips{margin-top:6px}small{font-size:12px}
+.tiles{grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0}.tiles .card{padding:8px;position:relative;min-height:76px;font-size:14px}
+.tiles .card button{position:absolute;right:4px;bottom:4px;border:0;font-size:20px;padding:2px 9px;color:var(--acc)}
+.card>button{display:block;margin:8px auto}
+dialog[open]{animation:pop .22s ease-out}@keyframes pop{from{opacity:0;transform:translateY(24px)}}
 </style></head><body><main id="app">載入中…</main><nav id="nav" hidden></nav><dialog id="dlg"></dialog>
 <script type="module" src="app.js"></script></body></html>
