@@ -8,3 +8,4 @@ self.addEventListener('fetch',e=>{
   }).catch(()=>caches.match(e.request)));
 });
 self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.matchAll({type:'window'}).then(c=>c[0]?c[0].focus():clients.openWindow('./')))});
+self.addEventListener('push',e=>{const d=e.data?.json().data||{};e.waitUntil(self.registration.showNotification(d.title||'寵物日常',{body:d.body,icon:'icon.png'}))});

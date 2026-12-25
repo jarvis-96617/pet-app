@@ -135,7 +135,7 @@ function render(){
     h+='<h2>紀錄</h2><div class="tiles">'+Object.entries({...ICON,'全部':'📋'}).map(([t,i])=>{const r=t==='全部'?recs[0]:recs.find(r=>r.type===t);return `<div class="card" data-view="${t}">${i} ${t}<small>${r?md(r.at.slice(0,10)):'尚無'}</small>${t==='全部'?'':`<button data-rec="${t}" aria-label="新增${t}">＋</button>`}</div>`}).join('')+'</div>';
   }else if(tab==='bell'){
     const all=tasks.flatMap(t=>pending(t,today).map(k=>[due(t,k),taskRow(t,k)])).sort((a,b)=>a[0].localeCompare(b[0])),now=key(today);
-    h+=`<div class="chips"><button data-tab="home">‹ 返回</button></div>`+card('今天與逾期',all.filter(x=>x[0]<=now).map(x=>x[1]).join('')||'<p>都完成了。</p>')+card('接下來 7 天',all.filter(x=>x[0]>now&&x[0]<=key(add(today,7))).map(x=>x[1]).join('')||'<p>沒有行程。</p>')+card('手機通知','<button data-act="test">傳一則測試通知</button>');
+    h+=`<div class="chips"><button data-tab="home">‹ 返回</button></div>`+card('今天與逾期',all.filter(x=>x[0]<=now).map(x=>x[1]).join('')||'<p>都完成了。</p>')+card('接下來 7 天',all.filter(x=>x[0]>now&&x[0]<=key(add(today,7))).map(x=>x[1]).join('')||'<p>沒有行程。</p>')+card('手機通知','<button class="main" data-act="push">開啟推播通知</button><button data-act="test">傳一則測試通知</button>');
   }else if(tab==='detail'){
     const list=view==='全部'?recs:recs.filter(r=>r.type===view);
     h+=`<div class="chips"><button data-tab="home">‹ 返回</button>${view==='全部'?'':`<button class="main" data-rec="${view}">新增${view}</button>`}</div>`;
@@ -169,6 +169,13 @@ function render(){
   }
   $('#nav').innerHTML=[['home','今天'],['cal','月曆'],['chart','圖表'],['note','手帳'],['set','行程']].map(([k,n])=>`<button data-tab="${k}" class="${(tab==='detail'||tab==='bell'?'home':tab)===k?'on':''}">${n}</button>`).join('');
 }
+async function enablePush(){
+  const M=await import(`${V}firebase-messaging.js`);
+  if(!await M.isSupported())throw Error('請從主畫面的 App 圖示開啟');
+  if(!config.vapidKey||config.vapidKey==='貼上')throw Error('config.js 還沒填 vapidKey');
+  const token=await M.getToken(M.getMessaging(fb),{vapidKey:config.vapidKey,serviceWorkerRegistration:await navigator.serviceWorker.ready});
+  await save('tokens',{token,at:new Date().toISOString()},token);
+}
 async function load(){
   for(const n of Object.keys(D))D[n]=(await F.getDocs(col(n))).docs.map(d=>({...d.data(),id:d.id}));
   render();
@@ -190,6 +197,11 @@ document.addEventListener('click',async e=>{
   if(x.act==='summary')return share('summary.txt',summary(D.pets.find(p=>p.id===pid),D.records.filter(r=>r.petId===pid).sort((a,b)=>b.at.localeCompare(a.at))));
   if(x.act==='csv')return share('pet-records.csv',['寵物,類型,內容,項目,時間',...D.records.map(r=>[D.pets.find(p=>p.id===r.petId)?.name,r.type,r.value,r.note,r.at].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(','))].join('\n'));
   if(x.remind)return editTask(null,{title:x.remind});
+  if(x.act==='push'){
+    if(!('Notification' in window))return alert('請從主畫面的 App 圖示開啟。');
+    if(await Notification.requestPermission()!=='granted')return alert('通知未允許，請到 iPhone 設定 → 通知開啟。');
+    return enablePush().then(()=>alert('推播已開啟')).catch(e=>alert('開啟失敗：'+e.message));
+  }
   if(x.act==='test'){
     if(!('Notification' in window))return alert('請從主畫面的 App 圖示開啟再測試。');
     if(await Notification.requestPermission()!=='granted')return alert('通知未允許，請到 iPhone 設定 → 通知 → 寵物日常開啟。');
@@ -211,7 +223,7 @@ document.addEventListener('click',async e=>{
 });
 A.onAuthStateChanged(auth,u=>{
   user=u;
-  if(u)return load().catch(e=>app.textContent='讀取失敗：'+e.message);
+  if(u)return load().then(()=>{if(window.Notification?.permission==='granted')enablePush().catch(()=>{})}).catch(e=>app.textContent='讀取失敗：'+e.message);
   $('#nav').hidden=true;
   app.innerHTML='<div class="center"><img src="icon.png" alt="" width="96"><h1>寵物日常</h1><p>登入後管理你的寵物。</p><button class="main" data-act="login">用 Google 登入</button></div>';
 });
