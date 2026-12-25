@@ -31,7 +31,7 @@ function form(title,fields,value,onSave,onDelete){
   const dlg=$('#dlg');
   dlg.innerHTML=`<form method="dialog"><h3>${title}</h3>${fields.map(([k,l,type='text',opts])=>`<label>${l}${
     opts?`<select name="${k}">${opts.map(([v,n])=>`<option value="${v}" ${String(value[k])===String(v)?'selected':''}>${n}</option>`).join('')}</select>`
-    :`<input name="${k}" type="${type}" value="${esc(value[k])}">`}</label>`).join('')}
+    :type==='file'?`<input name="${k}" type="file" accept="image/*">`:`<input name="${k}" type="${type}" value="${esc(value[k])}">`}</label>`).join('')}
     <button class="main" value="ok">儲存</button> <button value="x" formnovalidate>取消</button> ${onDelete?'<button value="del">刪除</button>':''}</form>`;
   dlg.returnValue='';
   dlg.onclose=async()=>{
@@ -44,9 +44,16 @@ function form(title,fields,value,onSave,onDelete){
   };
   dlg.showModal();
 }
+async function shrink(file){
+  const img=new Image();img.src=URL.createObjectURL(file);await img.decode();
+  const s=Math.min(img.naturalWidth,img.naturalHeight),c=document.createElement('canvas');c.width=c.height=320;
+  c.getContext('2d').drawImage(img,(img.naturalWidth-s)/2,(img.naturalHeight-s)/2,s,s,0,0,320,320);
+  URL.revokeObjectURL(img.src);return c.toDataURL('image/jpeg',.8);
+}
 function editPet(p){
-  form(p?'編輯寵物':'新增寵物',[['name','名字'],['birth','生日','date'],['home','到家日','date'],['breed','品種']],p||{},async v=>{
+  form(p?'編輯寵物':'新增寵物',[['photo','照片（不選就維持原本的）','file'],['name','名字'],['birth','生日','date'],['home','到家日','date'],['breed','品種']],p||{},async v=>{
     if(!v.name.trim())throw Error('請填名字');
+    v.photo=v.photo?.size?await shrink(v.photo):p?.photo||'';
     if(p)return save('pets',v,p.id);
     const r=await save('pets',v);pid=r.id;
     const base={petId:r.id,start:key(new Date()),dow:5,date:16,n:30,done:[]};
@@ -61,18 +68,19 @@ const now=()=>{const d=new Date();return `${key(d)}T${pad(d.getHours())}:${pad(d
 const editRecord=(type,r)=>form(type,[['value',{'飯':'份量（g）與內容','體重':'體重（kg）','疫苗':'疫苗名稱','支出':'金額（元）','日記':'今天發生什麼','備忘':'內容'}[type]||'備註'],...(type==='支出'?[['note','項目']]:[]),['at','時間','datetime-local']],r||{at:now()},
   v=>save('records',{...v,type,petId:pid},r?.id),r&&(()=>del('records',r.id)));
 
-const due=(t,k)=>t.moved?.[k]||k;
+const due=(t,k)=>t.moved?.[k]?.slice(0,10)||k;
+const tm=(t,k)=>t.moved?.[k]?.slice(11)||t.time;
 const md=k=>`${+k.slice(5,7)}/${+k.slice(8)}`;
 const taskRow=(t,k)=>{
   const d=due(t,k),now=key(new Date()),late=d<now;
-  return `<div class="row"><div data-task="${t.id}">${esc(t.title)}<small class="${late?'late':''}">${late?'逾期 ':d===now?'今天 ':''}${md(d)} ${t.time}${d!==k?'（已延後）':''}</small></div>${d<=key(add(new Date(),7))?`<button data-later="${t.id}|${k}">延後</button>`:''}${d<=now?`<button class="main" data-done="${t.id}|${k}">完成</button>`:''}</div>`;
+  return `<div class="row"><div data-task="${t.id}">${esc(t.title)}<small class="${late?'late':''}">${late?'逾期 ':d===now?'今天 ':''}${md(d)} ${tm(t,k)}${t.moved?.[k]?'（已延後）':''}</small></div>${d<=key(add(new Date(),7))?`<button data-later="${t.id}|${k}">延後</button>`:''}${d<=now?`<button class="main" data-done="${t.id}|${k}">完成</button>`:''}</div>`;
 };
 const pending=(t,today)=>[...new Set([...Object.keys(t.moved||{}),last(t,today),next(t,today)])].filter(k=>k&&!(t.done||[]).includes(k));
-const onDay=(t,k)=>[...(occurs(t,day(k))&&!t.moved?.[k]?[k]:[]),...Object.keys(t.moved||{}).filter(o=>t.moved[o]===k)];
+const onDay=(t,k)=>[...(occurs(t,day(k))&&!t.moved?.[k]?[k]:[]),...Object.keys(t.moved||{}).filter(o=>t.moved[o].slice(0,10)===k)];
 function postpone(id,k){
   const {id:_,...t}=D.tasks.find(t=>t.id===id);
-  const opts=[1,2,3,4,5,6,7].map(n=>{const d=add(new Date(),n);return [key(d),`${n===1?'明天':n+' 天後'}（${md(key(d))} 星期${W[d.getDay()]}）`]});
-  form('延後「'+esc(t.title)+'」',[['to','延到哪一天','',opts]],{to:opts[0][0]},v=>save('tasks',{...t,moved:{...t.moved,[k]:v.to}},id));
+  const opts=[0,1,2,3,4,5,6,7].map(n=>{const d=add(new Date(),n);return [key(d),`${n===0?'今天':n===1?'明天':n+' 天後'}（${md(key(d))} 星期${W[d.getDay()]}）`]});
+  form('延後「'+esc(t.title)+'」',[['to','延到哪一天','',opts],['time','幾點','time']],{to:opts[1][0],time:tm(t,k)},v=>save('tasks',{...t,moved:{...t.moved,[k]:v.to+'T'+(v.time||t.time)}},id));
 }
 let view='全部',shown='';
 const card=(t,b)=>`${t?`<h2>${t}</h2>`:''}<div class="card">${b||'<p>還沒有資料。</p>'}</div>`;
@@ -118,12 +126,12 @@ function render(){
   if(!pet){app.innerHTML='<div class="center"><h1>寵物日常</h1><p>先新增你的寵物，預設行程會自動建立。</p><button class="main" data-act="pet">新增寵物</button></div>';return}
   const tasks=D.tasks.filter(t=>t.petId===pid),recs=D.records.filter(r=>r.petId===pid).sort((a,b)=>b.at.localeCompare(a.at));
   const stock=D.stock.filter(s=>s.petId===pid),today=day(key(new Date()));
-  let h=`<div class="card head"><div class="row"><div><h1>${esc(pet.name)}</h1><small>${pet.birth?age(pet.birth):'未填生日'}${pet.home?'　到家 '+Math.round((today-day(pet.home))/864e5)+' 天':''}</small></div><button data-act="editpet">編輯</button></div></div>`;
+  let h=`<div class="card head"><div class="row">${pet.photo?`<img class="face" data-act="editpet" src="${esc(pet.photo)}" alt="${esc(pet.name)}的照片">`:'<button class="face" data-act="editpet" aria-label="新增照片">🐾</button>'}<div><h1>${esc(pet.name)}</h1><small>${pet.birth?age(pet.birth):'未填生日'}${pet.home?'　到家 '+Math.round((today-day(pet.home))/864e5)+' 天':''}</small></div><button data-act="editpet">編輯</button></div></div>`;
   if(tab==='home'){
     if(D.pets.length>1)h+=`<div class="chips">${D.pets.map(p=>`<button data-pet="${p.id}" class="${p.id===pid?'main':''}">${esc(p.name)}</button>`).join('')}</div>`;
     const low=stock.filter(s=>+s.qty<=+s.low);
     if(low.length)h+=`<p class="late" data-tab="note">該補貨：${low.map(s=>esc(s.name)).join('、')}</p>`;
-    h+=card('待辦',tasks.flatMap(t=>pending(t,today).map(k=>[due(t,k)+t.time,taskRow(t,k)])).sort((a,b)=>a[0].localeCompare(b[0])).map(x=>x[1]).join(''));
+    h+=card('待辦',tasks.flatMap(t=>pending(t,today).map(k=>[due(t,k)+tm(t,k),taskRow(t,k)])).sort((a,b)=>a[0].localeCompare(b[0])).map(x=>x[1]).join(''));
     h+='<h2>紀錄</h2><div class="tiles">'+Object.entries({...ICON,'全部':'📋'}).map(([t,i])=>{const r=t==='全部'?recs[0]:recs.find(r=>r.type===t);return `<div class="card" data-view="${t}">${i} ${t}<small>${r?md(r.at.slice(0,10)):'尚無'}</small>${t==='全部'?'':`<button data-rec="${t}" aria-label="新增${t}">＋</button>`}</div>`}).join('')+'</div>';
   }else if(tab==='detail'){
     const list=view==='全部'?recs:recs.filter(r=>r.type===view);
