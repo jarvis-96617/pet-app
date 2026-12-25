@@ -21,5 +21,9 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);b
 nav button{flex:1;border:0;padding:14px;color:var(--mute)}nav .on{color:var(--acc);font-weight:600}
 dialog{width:min(92vw,420px);border:0;border-radius:16px;background:var(--card);color:var(--ink);padding:20px}
 label{display:block;margin-bottom:12px}input,select{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:6px 16px;margin-top:10px}
+.card>.row:last-child{border:0}.card>button:not([data-rec].card){margin:8px 0}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.tiles .card{margin:0;text-align:left;padding:14px}
+.bar{display:flex;align-items:center;gap:8px;margin:8px 0;font-size:14px}.bar b{height:10px;border-radius:5px;background:var(--acc)}
 </style></head><body><main id="app">載入中…</main><nav id="nav" hidden></nav><dialog id="dlg"></dialog>
 <script type="module" src="app.js"></script></body></html>

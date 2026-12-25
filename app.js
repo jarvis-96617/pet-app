@@ -10,7 +10,7 @@ const day=s=>new Date(s+'T00:00');
 const add=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
 const W='日一二三四五六';
 const TYPES={weekly:'每週',lastweek:'每月最後一個星期幾',monthly:'每月幾號',days:'每隔幾天',once:'只有一次'};
-let user,D={pets:[],tasks:[],records:[]},pid,tab='home',month=new Date(),sel=key(new Date());
+let user,D={pets:[],tasks:[],records:[],stock:[]},pid,tab='home',month=new Date(),sel=key(new Date());
 
 const col=n=>F.collection(db,'users',user.uid,n);
 const save=(n,o,id)=>id?F.setDoc(F.doc(col(n),id),o):F.addDoc(col(n),o);
@@ -58,40 +58,89 @@ const editTask=t=>form(t?'編輯行程':'新增行程',[['title','要做什麼']
   t||{type:'weekly',dow:5,date:1,n:7,start:key(new Date()),time:'20:00'},
   v=>save('tasks',{...v,petId:pid,done:t?.done||[]},t?.id),t&&(()=>del('tasks',t.id)));
 const now=()=>{const d=new Date();return `${key(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`};
-const editRecord=(type,r)=>form(type,[['value',{'飯':'份量（g）與內容','體重':'體重（kg）','疫苗':'疫苗名稱'}[type]||'備註'],['at','時間','datetime-local']],r||{at:now()},
+const editRecord=(type,r)=>form(type,[['value',{'飯':'份量（g）與內容','體重':'體重（kg）','疫苗':'疫苗名稱','支出':'金額（元）','日記':'今天發生什麼','備忘':'內容'}[type]||'備註'],...(type==='支出'?[['note','項目']]:[]),['at','時間','datetime-local']],r||{at:now()},
   v=>save('records',{...v,type,petId:pid},r?.id),r&&(()=>del('records',r.id)));
 
 const taskRow=(t,k,late)=>`<div class="row"><div data-task="${t.id}">${esc(t.title)}<small class="${late?'late':''}">${late?'逾期 ':''}${k} ${t.time}</small></div>${k<=key(new Date())?`<button data-done="${t.id}|${k}">完成</button>`:''}</div>`;
+
+const card=(t,b)=>`${t?`<h2>${t}</h2>`:''}<div class="card">${b||'<p>還沒有資料。</p>'}</div>`;
+const ICON={'飯':'🍚','嘔吐':'🤮','修剪指甲':'✂️','疫苗':'💉','體重':'⚖️'};
+function age(b){
+  const t=day(key(new Date())),s=day(b);let y=t.getFullYear()-s.getFullYear();
+  const bd=n=>new Date(s.getFullYear()+n,s.getMonth(),s.getDate());
+  if(bd(y)>t)y--;
+  return `${y}歲${Math.round((t-bd(y))/864e5)}天`;
+}
+const recRow=r=>`<div class="row" data-edit="${r.id}"><div>${esc(r.type)} ${esc(r.value)} ${esc(r.note)}<small>${r.at.replace('T',' ')}</small></div></div>`;
+function line(p){
+  if(!p.length)return'';
+  const v=p.map(x=>x[1]),lo=Math.min(...v),hi=Math.max(...v),X=i=>p.length<2?150:20+i*260/(p.length-1),Y=n=>hi===lo?60:95-(n-lo)/(hi-lo)*70;
+  return `<svg viewBox="0 0 300 125" width="100%" fill="var(--acc)" font-size="10"><polyline fill="none" stroke="var(--acc)" stroke-width="2" points="${p.map((x,i)=>X(i)+','+Y(x[1]))}"/>${p.map((x,i)=>`<circle cx="${X(i)}" cy="${Y(x[1])}" r="3"/><text x="${X(i)}" y="${Y(x[1])-8}" text-anchor="middle">${x[1]}</text><text x="${X(i)}" y="118" text-anchor="middle" fill="var(--mute)">${x[0]}</text>`).join('')}</svg>`;
+}
+function bars(obj){
+  const max=Math.max(1,...Object.values(obj));
+  return Object.entries(obj).map(([k,v])=>`<div class="bar"><span>${k}</span><b style="width:${v/max*55}%"></b>${v}</div>`).join('');
+}
+function months(recs,type,sum){
+  const o={},n=new Date();
+  for(let i=5;i>=0;i--){const m=key(new Date(n.getFullYear(),n.getMonth()-i,1)).slice(0,7);
+    o[m]=recs.filter(r=>r.type===type&&r.at.startsWith(m)).reduce((s,r)=>s+(sum?parseFloat(r.value)||0:1),0)}
+  return o;
+}
+function summary(pet,recs){
+  const f=t=>{const r=recs.find(r=>r.type===t);return r?`${r.value}（${r.at.slice(0,10)}）`:'無紀錄'};
+  const since=key(add(new Date(),-90));
+  return `${pet.name}　${pet.birth?age(pet.birth):''}　${pet.breed||''}\n體重：${f('體重')}\n疫苗：${f('疫苗')}\n除蟲：${f('滴除蟲藥')}\n近90天嘔吐：${recs.filter(r=>r.type==='嘔吐'&&r.at>=since).length} 次`;
+}
+async function share(name,text){
+  const file=new File(['\ufeff'+text],name,{type:name.endsWith('csv')?'text/csv':'text/plain'});
+  if(navigator.canShare?.({files:[file]}))return navigator.share({files:[file]}).catch(()=>{});
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click();
+}
+const editStock=s=>form(s?'編輯庫存':'新增庫存',[['name','品項'],['qty','剩多少','number'],['low','剩多少時提醒','number']],s||{qty:10,low:2},
+  v=>save('stock',{...v,petId:pid},s?.id),s&&(()=>del('stock',s.id)));
 
 function render(){
   const pet=D.pets.find(p=>p.id===pid)||D.pets[0];pid=pet?.id;
   $('#nav').hidden=!pet;
   if(!pet){app.innerHTML='<h1>寵物日常</h1><p>先新增你的寵物，預設行程會自動建立。</p><button class="main" data-act="pet">新增寵物</button>';return}
   const tasks=D.tasks.filter(t=>t.petId===pid),recs=D.records.filter(r=>r.petId===pid).sort((a,b)=>b.at.localeCompare(a.at));
-  const today=day(key(new Date()));
-  let h=`<div class="row"><div><h1>${esc(pet.name)}</h1><small>${esc(pet.breed)} ${pet.birth?'生日 '+pet.birth:''}${pet.home?'，到家第 '+Math.floor((today-day(pet.home))/864e5)+' 天':''}</small></div><button data-act="editpet">編輯</button></div>`;
+  const stock=D.stock.filter(s=>s.petId===pid),today=day(key(new Date()));
+  let h=`<div class="card"><div class="row"><div><h1>${esc(pet.name)}</h1><small>${esc(pet.breed)}</small></div><button data-act="editpet">編輯</button></div><div class="tiles"><div><small>年齡</small>${pet.birth?age(pet.birth):'未填生日'}</div><div><small>到家</small>${pet.home?Math.round((today-day(pet.home))/864e5)+' 天':'未填日期'}</div></div></div>`;
   if(tab==='home'){
     h+=`<div class="chips">${D.pets.map(p=>`<button data-pet="${p.id}" class="${p.id===pid?'main':''}">${esc(p.name)}</button>`).join('')}<button data-act="pet">＋寵物</button></div>`;
-    h+='<h2>待辦</h2>'+(tasks.map(t=>{const l=last(t,today),n=next(t,today);return (l?taskRow(t,l,true):'')+(n?taskRow(t,n):'')}).join('')||'<p>目前沒有行程。</p>');
-    h+='<h2>快速記錄</h2><div class="chips">'+['飯','嘔吐','修剪指甲','疫苗','體重'].map(x=>`<button data-rec="${x}">${x}</button>`).join('')+'</div>';
-    h+='<h2>最近紀錄</h2>'+recs.slice(0,15).map(r=>`<div class="row" data-edit="${r.id}"><div>${esc(r.type)} ${esc(r.value)}<small>${r.at.replace('T',' ')}</small></div></div>`).join('');
+    const low=stock.filter(s=>+s.qty<=+s.low);
+    if(low.length)h+=card('該補貨了',low.map(s=>`<p class="late">${esc(s.name)} 只剩 ${esc(s.qty)}</p>`).join(''));
+    h+=card('待辦',tasks.map(t=>{const l=last(t,today),n=next(t,today);return (l?taskRow(t,l,true):'')+(n?taskRow(t,n):'')}).join(''));
+    h+='<h2>快速記錄</h2><div class="tiles">'+Object.entries(ICON).map(([t,i])=>{const r=recs.find(r=>r.type===t);return `<button class="card" data-rec="${t}">${i} ${t}<small>${r?esc(r.value)+'<br>'+r.at.slice(5,10):'尚未記錄'}</small></button>`}).join('')+'</div>';
+    h+=card('最近紀錄',recs.slice(0,8).map(recRow).join(''));
   }else if(tab==='cal'){
     const y=month.getFullYear(),m=month.getMonth(),lead=(new Date(y,m,1).getDay()+6)%7;
-    h+=`<div class="row"><button data-month="-1">上月</button><div style="text-align:center">${y}年${m+1}月</div><button data-month="1">下月</button></div><div class="cal">${[...'一二三四五六日'].map(w=>`<small>${w}</small>`).join('')}${'<span></span>'.repeat(lead)}`;
-    for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const d=new Date(y,m,i),k=key(d);h+=`<button data-day="${k}" class="${k===sel?'on':''}">${i}${tasks.some(t=>occurs(t,d))?'<i></i>':''}</button>`}
-    h+=`</div><h2>${sel}</h2>`+tasks.filter(t=>occurs(t,day(sel))).map(t=>(t.done||[]).includes(sel)?`<div class="row"><div>${esc(t.title)}<small>已完成</small></div></div>`:taskRow(t,sel)).join('');
+    let c=`<div class="row"><button data-month="-1">上月</button><div style="text-align:center">${y}年${m+1}月</div><button data-month="1">下月</button></div><div class="cal">${[...'一二三四五六日'].map(w=>`<small>${w}</small>`).join('')}${'<span></span>'.repeat(lead)}`;
+    for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const d=new Date(y,m,i),k=key(d);c+=`<button data-day="${k}" class="${k===sel?'on':''}">${i}${tasks.some(t=>occurs(t,d))?'<i></i>':''}</button>`}
+    h+=card('',c+'</div>')+card(sel,tasks.filter(t=>occurs(t,day(sel))).map(t=>(t.done||[]).includes(sel)?`<div class="row"><div>${esc(t.title)}<small>已完成</small></div></div>`:taskRow(t,sel)).join(''));
+  }else if(tab==='chart'){
+    const w=recs.filter(r=>r.type==='體重'&&parseFloat(r.value)).slice(0,6).reverse().map(r=>[r.at.slice(5,10),parseFloat(r.value)]);
+    const diff=w.length>1?(w.at(-1)[1]/w.at(-2)[1]-1)*100:0;
+    h+=card('體重趨勢（kg）',line(w)+(Math.abs(diff)>=5?`<p class="late">和上次相差 ${diff.toFixed(1)}%，建議留意。</p>`:''));
+    h+=card('每月嘔吐次數',bars(months(recs,'嘔吐')))+card('每月支出（元）',bars(months(recs,'支出',true)));
+  }else if(tab==='note'){
+    for(const t of ['日記','支出','備忘'])h+=card(t,recs.filter(r=>r.type===t).slice(0,5).map(recRow).join('')+`<button data-rec="${t}">新增${t}</button>`);
+    h+=card('庫存',stock.map(s=>`<div class="row"><div data-stock="${s.id}">${esc(s.name)}<small class="${+s.qty<=+s.low?'late':''}">剩 ${esc(s.qty)}</small></div><button data-adj="${s.id}|-1">−</button><button data-adj="${s.id}|1">＋</button></div>`).join('')+'<button data-act="stock">新增品項</button>');
+    h+=card('就診摘要',`<p style="white-space:pre-line">${esc(summary(pet,recs))}</p><button data-act="summary">分享摘要</button>`);
+    h+=card('備份','<button data-act="csv">匯出全部紀錄（CSV）</button>');
   }else{
-    h+='<h2>行程設定（點一下修改）</h2>'+tasks.map(t=>`<div class="row" data-task="${t.id}"><div>${esc(t.title)}<small>${TYPES[t.type]}，${t.time}</small></div></div>`).join('')+'<div class="chips"><button class="main" data-act="task">新增行程</button><button data-act="out">登出</button></div>';
+    h+=card('行程設定（點一下修改）',tasks.map(t=>`<div class="row" data-task="${t.id}"><div>${esc(t.title)}<small>${TYPES[t.type]}，${t.time}</small></div></div>`).join(''))+'<div class="chips"><button class="main" data-act="task">新增行程</button><button data-act="out">登出</button></div>';
   }
   app.innerHTML=h;
-  $('#nav').innerHTML=[['home','今天'],['cal','月曆'],['set','行程']].map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
+  $('#nav').innerHTML=[['home','今天'],['cal','月曆'],['chart','圖表'],['note','手帳'],['set','行程']].map(([k,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${n}</button>`).join('');
 }
 async function load(){
   for(const n of Object.keys(D))D[n]=(await F.getDocs(col(n))).docs.map(d=>({...d.data(),id:d.id}));
   render();
 }
 document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-act],[data-tab],[data-pet],[data-task],[data-done],[data-rec],[data-edit],[data-month],[data-day]');
+  const el=e.target.closest('[data-act],[data-tab],[data-pet],[data-task],[data-done],[data-rec],[data-edit],[data-month],[data-day],[data-stock],[data-adj]');
   if(!el)return;const x=el.dataset;
   if(x.act==='login')return A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>alert('登入失敗：'+e.code));
   if(x.act==='out')return A.signOut(auth);
@@ -101,6 +150,11 @@ document.addEventListener('click',async e=>{
   if(x.task)return editTask(D.tasks.find(t=>t.id===x.task));
   if(x.rec)return editRecord(x.rec);
   if(x.edit){const r=D.records.find(r=>r.id===x.edit);return editRecord(r.type,r)}
+  if(x.act==='stock')return editStock();
+  if(x.stock)return editStock(D.stock.find(s=>s.id===x.stock));
+  if(x.adj){const [id,n]=x.adj.split('|'),{id:_,...s}=D.stock.find(s=>s.id===id);el.disabled=true;await save('stock',{...s,qty:Math.max(0,+s.qty+ +n)},id);return load()}
+  if(x.act==='summary')return share('summary.txt',summary(D.pets.find(p=>p.id===pid),D.records.filter(r=>r.petId===pid).sort((a,b)=>b.at.localeCompare(a.at))));
+  if(x.act==='csv')return share('pet-records.csv',['寵物,類型,內容,項目,時間',...D.records.map(r=>[D.pets.find(p=>p.id===r.petId)?.name,r.type,r.value,r.note,r.at].map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(','))].join('\n'));
   if(x.done){
     const [id,k]=x.done.split('|'),{id:_,...t}=D.tasks.find(t=>t.id===id);
     el.disabled=true;
