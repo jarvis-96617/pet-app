@@ -7,3 +7,4 @@ self.addEventListener('fetch',e=>{
     const x=r.clone();caches.open(C).then(c=>c.put(e.request,x));return r;
   }).catch(()=>caches.match(e.request)));
 });
+self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.matchAll({type:'window'}).then(c=>c[0]?c[0].focus():clients.openWindow('./')))});
